@@ -1,7 +1,6 @@
 #!/bin/sh
 
 LOAD="$(cat /proc/loadavg | cut -d' ' -f-4)"
-#LOAD="$(tmux-mem-cpu-load)"
 TIME="$(date +'%a %d.%m %H:%M')"
 BAT_CAP="/sys/class/power_supply/BAT0/capacity"
 BAT_STAT="/sys/class/power_supply/ADP1/online"
@@ -12,6 +11,10 @@ get_win() {
     if [ -n "$TMUX" ]; then
         WIN=""
     elif [ -n "$SWAYSOCK" ]; then
+        if ! command -v jq >/dev/null; then
+            WIN="jq missing, can't find current WIN"
+            return
+        fi
         WIN="$(swaymsg -t get_tree | jq -r '..|try select(.focused == true) | .name')"
     else
         WIN="N/A"
@@ -27,8 +30,9 @@ get_vol() {
         VOL="$(pactl get-sink-volume @DEFAULT_SINK@ | cut -d' ' -f6)"
     elif command -v amixer >/dev/null; then
         # Alsa detected.
-        #VOL="$(amixer -c 0 get Master | awk -F'[][]|%' '/%/ {print $2; exit}')"%
         VOL="$(amixer -c 0 sget Master | sed -n 's/.*\[\([0-9]\+\)%\].*/\1/p')"%
+        # An alternative using awk.
+        #VOL="$(amixer -c 0 get Master | awk -F'[][]|%' '/%/ {print $2; exit}')"%
     elif command -v ossmix >/dev/null; then
         # OSS detected.
         VOL="$(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
@@ -79,8 +83,13 @@ check_bat_and_notif() {
     fi
 }
 
+#
+# Here we go
+#
 get_win
 get_vol
 check_bat_and_notif
-# If the "column" command is available, use this instead of awk: column -s'•'
-echo -n "$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME" | awk -vOFS=' ' 'NF > 0 { $1 = $1 } 1'
+
+# If the "column" command is not available, use this awk-based alternative.
+#echo -n "$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME" | awk -vOFS=' ' 'NF > 0 { $1 = $1 } 1'
+echo -n "$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME" | column -s s'•'
