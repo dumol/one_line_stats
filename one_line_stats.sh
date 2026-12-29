@@ -22,9 +22,11 @@ get_win() {
 }
 
 # Print the mute state and the first percentage found, e.g. "🔊 40%".
-# Muted is "Mute: yes" for pactl, and "[off]" next to the level for amixer.
+# Muted is "Mute: yes" for pactl, and "[off]" next to the level for amixer,
+# unless it comes after "Capture", because then it is about the microphone.
 icon_and_pct() {
     awk '
+        { sub(/ Capture .*/, "") }
         /^Mute: yes|\[off\]/ { muted = 1 }
         match($0, /[0-9]+%/) { pct = substr($0, RSTART, RLENGTH); exit }
         END { print (muted ? "🔇" : "🔊") " " pct }

@@ -1,0 +1,7 @@
+.{
+    .name = .one_line_stats,
+    .version = "0.1.0",
+    .fingerprint = 0xef198e53ed7f60d5,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "LICENSE", "README.md" },
+}
