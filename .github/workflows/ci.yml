@@ -16,8 +16,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+            qemu: qemu-system-x86
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm
     name: Test on ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -36,13 +38,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            alsa-utils dash dbus jq mksh pipewire pipewire-pulse pulseaudio \
-            pulseaudio-utils shellcheck sway wireplumber
+            alsa-utils cpio dash dbus jq mksh pipewire pipewire-pulse pulseaudio \
+            pulseaudio-utils ${{ matrix.qemu }} shellcheck sway wireplumber
 
       - name: Check the code
         run: |
           zig fmt --check .
-          shellcheck --severity=warning one_line_stats.sh tests/compare.sh
+          shellcheck --severity=warning one_line_stats.sh tests/*.sh
 
       - name: Run the unit tests
         run: zig build test --summary all
@@ -61,12 +63,14 @@ jobs:
             tests/compare.sh "$test"
           done
 
-      - name: Compare with the script on ALSA and OSS, and with a battery
+      - name: Compare with the script on a battery
+        run: sudo unshare --mount tests/compare.sh battery
+
+      # The runner's own kernel has no sound drivers.
+      - name: Compare with the script on ALSA and OSS
         run: |
           zig cc -static -target "${{ matrix.arch }}-linux-musl" -o "$RUNNER_TEMP/alsa_controls" tests/alsa_controls.c
-          for test in alsa oss battery; do
-            sudo ALSA_CONTROLS="$RUNNER_TEMP/alsa_controls" unshare --mount tests/compare.sh "$test"
-          done
+          tests/vm.sh "$RUNNER_TEMP/alsa_controls"
 
       - name: Pack
         run: |

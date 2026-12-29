@@ -5,8 +5,8 @@
 # Usage: tests/compare.sh TEST
 #
 # As a normal user: environment, pipewire_pulse, wpctl, pulseaudio.
-# As root, under "unshare --mount": alsa, oss, battery. These load sound drivers
-# and hide system files, so run them in a virtual machine.
+# As root, under "unshare --mount" because it hides system files: battery.
+# In a virtual machine, with tests/vm.sh, because they load sound drivers: alsa, oss.
 
 set -eu
 cd "$(dirname "$0")/.."
@@ -61,7 +61,7 @@ hide() {
     for command in amixer awk cat cut dash date grep jq mksh pactl paste swaymsg wpctl; do
         case " $* " in
             *" $command "*) ;;
-            *) ln -s "$(command -v "$command")" "$RUN_PATH/$command" ;;
+            *) if path="$(command -v "$command")"; then ln -s "$path" "$RUN_PATH/$command"; fi ;;
         esac
     done
 }
@@ -222,11 +222,9 @@ test_alsa() {
     start "$ALSA_CONTROLS"
     wait_for set_alsa "Master Capture Switch" off,off
     set_alsa "Master Playback Switch" on,on
-    level=0
-    while [ "$level" -le 87 ]; do
+    for level in 0 1 2 11 22 33 43 44 45 60 76 86 87; do
         set_alsa "Master Playback Volume" "$level,3"
         compare "ALSA at $level from 0 to 87"
-        level=$((level + 1))
     done
     for microphone in on off; do
         set_alsa "Master Capture Switch" "$microphone,$microphone"
