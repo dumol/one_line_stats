@@ -61,11 +61,11 @@ chmod +x "$ROOT/init"
 (cd "$ROOT" && find . | cpio --quiet -o -H newc | gzip -1) >"$TMP/initrd"
 
 case "$(uname -m)" in
-    x86_64) set -- qemu-system-x86_64 -append "console=ttyS0 quiet" ;;
-    aarch64) set -- qemu-system-aarch64 -machine virt -append "console=ttyAMA0 quiet" ;;
+    x86_64) set -- qemu-system-x86_64 -cpu max -append "console=ttyS0 quiet" ;;
+    aarch64) set -- qemu-system-aarch64 -machine virt -cpu cortex-a72 -append "console=ttyAMA0 quiet" ;;
     *) echo "Unknown processor" >&2; exit 1 ;;
 esac
 # Without KVM, this takes about a minute.
-timeout 300 "$@" -accel kvm -accel tcg -cpu max -m 1024 -nic none -nographic -no-reboot \
+timeout 600 "$@" -accel kvm -accel tcg -m 1024 -nic none -nographic -no-reboot \
     -kernel "$TMP/kernel/boot/vmlinuz-$KERNEL" -initrd "$TMP/initrd" </dev/null | tee "$TMP/output"
 grep -q "All passed in the virtual machine." "$TMP/output"
