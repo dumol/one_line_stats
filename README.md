@@ -12,6 +12,15 @@ There are two versions, both meant to run once per second:
 
 Both support PipeWire, PulseAudio, ALSA and OSS.
 
+## Installing the Zig version
+
+Download it from the [latest release](https://github.com/dumol/one_line_stats/releases/latest)
+for your processor, `x86_64` or `aarch64` (run `uname -m` to see which), or:
+
+    url=https://github.com/dumol/one_line_stats/releases/latest/download
+    curl -L "$url/one_line_stats-$(uname -m).tar.gz" | tar -xz
+    one_line_stats/one_line_stats
+
 ## Building the Zig version
 
 You need Zig 0.17.x and nothing else. If your distribution has another version of
@@ -50,3 +59,12 @@ Do it while the battery needs no attention, or both can send many alerts.
 - The volume shows as `🔊 N/A` if no sound system answers.
 - On OSS, the volume is always a percentage.
 - The day of the week is always in English, whatever the locale.
+
+## Testing and releasing
+
+GitHub Actions tests every pull request on both processors. It compares the
+program with the script on PipeWire, PulseAudio, virtual ALSA cards and an
+imitation of OSS. See `tests/compare.sh` to run a part of this yourself.
+
+To release, change `.version` in `build.zig.zon`. Once that is on `master` and the
+tests pass, GitHub Actions tags it and publishes the binaries that it tested.
