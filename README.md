@@ -48,7 +48,5 @@ Do it while the battery needs no attention, or both can send many alerts.
 ## Differences from the script
 
 - The volume shows as `🔊 N/A` if no sound system answers.
-- On ALSA, only the playback switch counts as muted. The script also shows 🔇 if
-  the card has no playback switch and its capture switch is off.
 - On OSS, the volume is always a percentage.
 - The day of the week is always in English, whatever the locale.
