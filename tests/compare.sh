@@ -75,15 +75,17 @@ without_load() {
     sed 's/💻 [0-9./ ]*•/💻 •/'
 }
 
-# Compare both lines. Try again if they differ, as the minute may have changed.
+# Compare both lines, in the same minute.
 compare() {
     for shell in $SHELLS; do
         CHECKS=$((CHECKS + 1))
-        for _ in 1 2; do
+        minute=""
+        while [ "$minute" != "$(date +%M)" ]; do
+            minute="$(date +%M)"
             zig="$(program | without_load)"
             sh="$(env PATH="$RUN_PATH" "$shell" "$SCRIPT" | without_load)"
-            [ "$zig" != "$sh" ] || continue 2
         done
+        [ "$zig" != "$sh" ] || continue
         FAILED=$((FAILED + 1))
         echo "FAILED: $1, with the script in $shell"
         echo "  program: $zig"
@@ -161,7 +163,12 @@ test_pulseaudio() {
     done
     pactl set-sink-mute @DEFAULT_SINK@ 1
     compare "PulseAudio, muted"
-    expect "PulseAudio, muted" "• 🔇 130% •"
+    # PulseAudio once refused about 1 in 100 connections.
+    runs=0
+    while [ "$runs" -lt 1000 ]; do
+        expect "PulseAudio, muted" "• 🔇 130% •"
+        runs=$((runs + 1))
+    done
 }
 
 # Without a sound system, make up a volume that both can read.
