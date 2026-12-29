@@ -24,7 +24,8 @@ done
 modules="lib/modules/$KERNEL"
 mkdir -p "$ROOT/$modules/kernel"
 cp -r "$TMP/kernel/$modules/kernel/sound" "$ROOT/$modules/kernel"
-cp "$TMP/kernel/$modules/modules.order" "$TMP/kernel/$modules/modules.builtin" "$ROOT/$modules"
+cp "$TMP/kernel/$modules/modules.order" "$TMP/kernel/$modules/modules.builtin" \
+    "$TMP/kernel/$modules/modules.builtin.modinfo" "$ROOT/$modules"
 depmod --basedir "$ROOT" "$KERNEL"
 
 # Copy the commands that the tests use, and their libraries.
@@ -65,6 +66,6 @@ case "$(uname -m)" in
     *) echo "Unknown processor" >&2; exit 1 ;;
 esac
 # Without KVM, this takes about a minute.
-timeout 300 "$@" -accel kvm -accel tcg -cpu max -m 1024 -nographic -no-reboot \
+timeout 300 "$@" -accel kvm -accel tcg -cpu max -m 1024 -nic none -nographic -no-reboot \
     -kernel "$TMP/kernel/boot/vmlinuz-$KERNEL" -initrd "$TMP/initrd" </dev/null | tee "$TMP/output"
 grep -q "All passed in the virtual machine." "$TMP/output"
