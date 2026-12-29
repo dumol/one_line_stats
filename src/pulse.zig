@@ -3,6 +3,7 @@
 //! https://gitlab.freedesktop.org/pulseaudio/pulseaudio/-/blob/master/PROTOCOL
 
 const std = @import("std");
+const linux = std.os.linux;
 const Io = std.Io;
 const Writer = Io.Writer;
 const Reader = Io.Reader;
@@ -39,19 +40,49 @@ pub fn read(io: Io, socket: []const u8) !Volume {
     var read_buffer: [4096]u8 = undefined;
     var writer = stream.writer(io, &write_buffer);
     var reader = stream.reader(io, &read_buffer);
+    try authenticate(stream.socket.handle);
     return query(&writer.interface, &reader.interface);
 }
 
-fn query(out: *Writer, in: *Reader) !Volume {
-    var buffer: [400]u8 = undefined;
+/// Sends the first packet, and which user this is, which PulseAudio trusts
+/// instead of a cookie. The kernel can add that by itself, but not if PulseAudio
+/// is still setting up the connection. Then it would sometimes refuse it.
+fn authenticate(socket: linux.fd_t) !void {
+    var buffer: [300]u8 = undefined;
+    var values: Writer = .fixed(&buffer);
+    try putInt(&values, protocol_version);
+    try values.writeByte(Tag.arbitrary);
+    try values.writeInt(u32, cookie_len, .big);
+    try values.splatByteAll(0, cookie_len);
+    var packet_buffer: [400]u8 = undefined;
+    var packet: Writer = .fixed(&packet_buffer);
+    try putPacket(&packet, .auth, values.buffered());
 
-    // The kernel tells the server which user this is, so the cookie can be empty.
-    var auth: Writer = .fixed(&buffer);
-    try putInt(&auth, protocol_version);
-    try auth.writeByte(Tag.arbitrary);
-    try auth.writeInt(u32, cookie_len, .big);
-    try auth.splatByteAll(0, cookie_len);
-    try request(out, in, .auth, auth.buffered());
+    const Credentials = extern struct {
+        len: usize = @offsetOf(@This(), "gid") + @sizeOf(linux.gid_t),
+        level: i32 = linux.SOL.SOCKET,
+        type: i32 = linux.SCM.CREDENTIALS,
+        pid: linux.pid_t,
+        uid: linux.uid_t,
+        gid: linux.gid_t,
+    };
+    const credentials: Credentials = .{ .pid = linux.getpid(), .uid = linux.getuid(), .gid = linux.getgid() };
+    const data: [1]std.posix.iovec_const = .{.{ .base = packet.buffered().ptr, .len = packet.buffered().len }};
+    const sent = linux.sendmsg(socket, &.{
+        .name = null,
+        .namelen = 0,
+        .iov = &data,
+        .iovlen = data.len,
+        .control = &credentials,
+        .controllen = @sizeOf(Credentials),
+        .flags = 0,
+    }, linux.MSG.NOSIGNAL);
+    if (linux.errno(sent) != .SUCCESS or sent != data[0].len) return error.NotSent;
+}
+
+fn query(out: *Writer, in: *Reader) !Volume {
+    var buffer: [100]u8 = undefined;
+    try skipReply(in, .auth);
 
     var name: Writer = .fixed(&buffer);
     try name.writeByte(Tag.proplist);
@@ -62,12 +93,16 @@ fn query(out: *Writer, in: *Reader) !Volume {
     try name.writeInt(u32, value.len, .big);
     try name.writeAll(value);
     try name.writeByte(Tag.null_string);
-    try request(out, in, .set_client_name, name.buffered());
+    try putPacket(out, .set_client_name, name.buffered());
+    try out.flush();
+    try skipReply(in, .set_client_name);
 
     var sink: Writer = .fixed(&buffer);
     try putInt(&sink, no_index);
     try putString(&sink, "@DEFAULT_SINK@");
-    try request(out, in, .get_sink_info, sink.buffered());
+    try putPacket(out, .get_sink_info, sink.buffered());
+    try out.flush();
+    _ = try startReply(in, .get_sink_info);
 
     _ = try takeInt(in); // index
     try skipString(in); // name
@@ -91,37 +126,36 @@ fn query(out: *Writer, in: *Reader) !Volume {
     return .{ .percent = @intCast((@as(u64, first) * 100 + 0x8000) / 0x10000), .muted = muted };
 }
 
-/// Sends a command, and reads up to the values in its reply.
-fn request(out: *Writer, in: *Reader, command: Command, values: []const u8) !void {
-    const tag = @backingInt(command); // any number that is not used twice
-    const header = 10;
-    try out.writeInt(u32, @intCast(header + values.len), .big);
+const header_len = 10;
+
+/// Writes a command, tagged with its own number, as each is only used once.
+fn putPacket(out: *Writer, command: Command, values: []const u8) !void {
+    try out.writeInt(u32, @intCast(header_len + values.len), .big);
     try out.writeInt(u32, command_channel, .big);
     try out.splatByteAll(0, 12); // offset and flags
     try putInt(out, @backingInt(command));
-    try putInt(out, tag);
+    try putInt(out, @backingInt(command)); // tag
     try out.writeAll(values);
-    try out.flush();
+}
 
+fn skipReply(in: *Reader, command: Command) !void {
+    try in.discardAll(try startReply(in, command));
+}
+
+/// Reads up to the values in the reply to a command, and returns their length.
+fn startReply(in: *Reader, command: Command) !u32 {
     while (true) {
-        // What is left of the previous reply is not skipped, so read these whole.
         const len = try in.takeInt(u32, .big);
         const channel = try in.takeInt(u32, .big);
         try in.discardAll(12);
-        if (channel != command_channel or len < header) {
+        if (channel != command_channel or len < header_len) {
             try in.discardAll(len);
             continue;
         }
         const kind: Command = @fromBackingInt(try takeInt(in));
-        const reply_tag = try takeInt(in);
-        if (reply_tag == tag) switch (kind) {
-            .reply => {
-                if (command == .get_sink_info) return;
-                return in.discardAll(len - header);
-            },
-            else => return error.Refused,
-        };
-        try in.discardAll(len - header);
+        const tag = try takeInt(in);
+        if (tag == @backingInt(command)) return if (kind == .reply) len - header_len else error.Refused;
+        try in.discardAll(len - header_len);
     }
 }
 
