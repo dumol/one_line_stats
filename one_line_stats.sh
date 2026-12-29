@@ -21,23 +21,41 @@ get_win() {
     fi
 }
 
+# Print the mute state and the first percentage found, e.g. "🔊 40%".
+# Muted is "Mute: yes" for pactl, and "[off]" next to the level for amixer.
+icon_and_pct() {
+    awk '
+        /^Mute: yes|\[off\]/ { muted = 1 }
+        match($0, /[0-9]+%/) { pct = substr($0, RSTART, RLENGTH); exit }
+        END { print (muted ? "🔇" : "🔊") " " pct }
+    '
+}
+
 get_vol() {
     if command -v wpctl >/dev/null; then
         # PipeWire detected.
-        VOL="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | sed 's/Volume:\ //; s/\.//; s/^0*//')"%
+        # The volume always has two decimals, so dropping the separator gives
+        # the percentage, whether the locale uses a dot or a comma.
+        VOL="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{
+            icon = /MUTED/ ? "🔇" : "🔊"
+            gsub(/[.,]/, "", $2)
+            printf "%s %d%%", icon, $2
+        }')"
     elif command -v pactl >/dev/null; then
         # Pulseaudio detected.
-        VOL="$(pactl get-sink-volume @DEFAULT_SINK@ | cut -d' ' -f6)"
+        # The mute state needs its own call, and "yes" is otherwise translated.
+        VOL="$({
+            LC_ALL=C pactl get-sink-mute @DEFAULT_SINK@
+            pactl get-sink-volume @DEFAULT_SINK@
+        } | icon_and_pct)"
     elif command -v amixer >/dev/null; then
         # Alsa detected.
-        VOL="$(amixer -c 0 sget Master | sed -n 's/.*\[\([0-9]\+\)%\].*/\1/p')"%
-        # An alternative using awk.
-        #VOL="$(amixer -c 0 get Master | awk -F'[][]|%' '/%/ {print $2; exit}')"%
+        VOL="$(amixer -c 0 sget Master | icon_and_pct)"
     elif command -v ossmix >/dev/null; then
         # OSS detected.
-        VOL="$(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
+        VOL="🔊 $(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
     else
-        VOL="N/A"
+        VOL="🔊 N/A"
     fi
 }
 
@@ -78,7 +96,7 @@ check_bat_and_notif() {
     fi
 
     # Only notify once per minute.
-    if [ "$sec" == "00" ]; then
+    if [ "$sec" = "00" ]; then
         ${NOTIFY_CMD} --icon "$icon" --urgency="$urgency" "Battery level: $BAT"
     fi
 }
@@ -90,6 +108,9 @@ get_win
 get_vol
 check_bat_and_notif
 
-# If the "column" command is not available, use this awk-based alternative.
-#echo -n "$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME" | awk -vOFS=' ' 'NF > 0 { $1 = $1 } 1'
-echo -n "$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME" | column -s s'•'
+# "paste" keeps the output on one line, even if a window title has line breaks.
+# The here-document avoids "echo -n", which is not portable, and "printf", which
+# is not built into every shell and would mean one more process per run.
+paste -s -d ' ' - <<EOF
+$WIN • 💻 $LOAD • $BAT • $VOL • 📅 $TIME
+EOF
