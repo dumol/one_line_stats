@@ -6,26 +6,34 @@ Prints desktop stats in one line, for the status line of tmux or Sway:
 
 There are two versions, both meant to run once per second:
 
-- `one_line_stats.sh` is a POSIX shell script. It gets the volume from PipeWire,
-  PulseAudio, ALSA or OSS.
-- `src/` is a faster program in Zig. It gets the volume from PipeWire only, and
-  its only direct dependency is `libpipewire`.
+- `one_line_stats.sh` is a POSIX shell script.
+- `src/` is a faster program in Zig. It builds to one static file with no
+  dependencies, which runs on any Linux distribution.
+
+Both support PipeWire, PulseAudio, ALSA and OSS.
 
 ## Building the Zig version
 
-You need Zig 0.17.x, and PipeWire's development package if your distribution has
-one (such as `libpipewire-0.3-dev` or `pipewire-devel`). If your distribution has
-another version of Zig, get 0.17.1 from <https://ziglang.org/download/>.
+You need Zig 0.17.x and nothing else. If your distribution has another version of
+Zig, get 0.17.1 from <https://ziglang.org/download/>.
 
     zig build          # creates zig-out/bin/one_line_stats
     zig build test     # runs the unit tests
 
-A binary built on a glibc distribution doesn't run on a musl one, such as Alpine,
-or the other way around, so build it once for each.
+To build for another kind of processor:
 
-To check the direct dependencies:
+    zig build -Dtarget=aarch64-linux
 
-    readelf -d zig-out/bin/one_line_stats | grep NEEDED
+## Where the volume comes from
+
+The Zig version uses the first of these that answers:
+
+1. PulseAudio's socket, which PipeWire has too if `pipewire-pulse` is running.
+   `PULSE_SERVER` works if it is the path of a socket.
+2. `wpctl`, for PipeWire without `pipewire-pulse`. This is slower, because it
+   starts another program.
+3. The `Master` control of the first ALSA sound card.
+4. The main volume of the first OSS mixer, `/dev/mixer`.
 
 ## Comparing the two
 
@@ -39,5 +47,8 @@ Do it while the battery needs no attention, or both can send many alerts.
 
 ## Differences from the script
 
-- The volume shows as `🔊 N/A` if PipeWire can't be reached.
+- The volume shows as `🔊 N/A` if no sound system answers.
+- On ALSA, only the playback switch counts as muted. The script also shows 🔇 if
+  the card has no playback switch and its capture switch is off.
+- On OSS, the volume is always a percentage.
 - The day of the week is always in English, whatever the locale.

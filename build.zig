@@ -19,13 +19,11 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .strip = optimize != .debug,
-        // libpipewire is the only direct dependency. It loads the system's libc,
-        // which has then already set up thread storage for this process. Zig would
-        // set it up again in a multi-threaded build, and crash.
+        // Without libc or any other library, the binary is static, and runs on
+        // every Linux distribution.
         .link_libc = false,
         .single_threaded = true,
     });
-    module.linkSystemLibrary("pipewire-0.3", .{ .use_pkg_config = .no });
 
     const exe = b.addExecutable(.{ .name = "one_line_stats", .root_module = module });
     b.installArtifact(exe);

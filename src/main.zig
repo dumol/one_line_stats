@@ -4,20 +4,10 @@ const std = @import("std");
 const Io = std.Io;
 const battery = @import("battery.zig");
 const localtime = @import("localtime.zig");
-const pipewire = @import("pipewire.zig");
 const sway = @import("sway.zig");
+const volume = @import("volume.zig");
 
-pub fn main(init: std.process.Init) void {
-    const status: u8 = if (run(init)) 0 else |err| status: {
-        std.log.err("{t}", .{err});
-        break :status 1;
-    };
-    // PipeWire leaves a thread running, and returning from main only ends this
-    // one in a single-threaded build, so end the whole process.
-    std.os.linux.exit_group(status);
-}
-
-fn run(init: std.process.Init) !void {
+pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const arena = init.arena.allocator();
     const now: i64 = @intCast(@divFloor(Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s));
@@ -28,8 +18,8 @@ fn run(init: std.process.Init) !void {
     var stdout = Io.File.stdout().writer(io, &buffer);
     const out = &stdout.interface;
     try out.print("{s} • 💻 {s} • {f} • ", .{ window(init), loadavg(io, arena), bat });
-    if (pipewire.defaultSink(arena)) |sink|
-        try out.print("{s} {d}%", .{ if (sink.muted) "🔇" else "🔊", sink.percent })
+    if (volume.read(io, arena, init.environ_map)) |level|
+        try out.print("{f}", .{level})
     else
         try out.writeAll("🔊 N/A");
     try out.print(" • 📅 {f}\n", .{time});
