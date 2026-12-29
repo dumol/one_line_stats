@@ -32,21 +32,21 @@ get_vol() {
         # The volume always has two decimals, so dropping the separator gives
         # the percentage, whether the locale uses a dot or a comma.
         VOL="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{
-            muted = /MUTED/ ? " 🔇" : ""
+            icon = /MUTED/ ? "🔇" : "🔊"
             gsub(/[.,]/, "", $2)
-            printf "%d%%%s", $2, muted
+            printf "%s %d%%", icon, $2
         }')"
     elif command -v pactl >/dev/null; then
         # Pulseaudio detected.
-        VOL="$(pactl get-sink-volume @DEFAULT_SINK@ | first_pct)"
+        VOL="🔊 $(pactl get-sink-volume @DEFAULT_SINK@ | first_pct)"
     elif command -v amixer >/dev/null; then
         # Alsa detected.
-        VOL="$(amixer -c 0 sget Master | first_pct)"
+        VOL="🔊 $(amixer -c 0 sget Master | first_pct)"
     elif command -v ossmix >/dev/null; then
         # OSS detected.
-        VOL="$(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
+        VOL="🔊 $(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
     else
-        VOL="N/A"
+        VOL="🔊 N/A"
     fi
 }
 
@@ -103,5 +103,5 @@ check_bat_and_notif
 # The here-document avoids "echo -n", which is not portable, and "printf", which
 # is not built into every shell and would mean one more process per run.
 paste -s -d ' ' - <<EOF
-$WIN • 💻 $LOAD • $BAT • 🔊 $VOL • 📅 $TIME
+$WIN • 💻 $LOAD • $BAT • $VOL • 📅 $TIME
 EOF
