@@ -21,9 +21,14 @@ get_win() {
     fi
 }
 
-# Print only the first percentage found, e.g. "40%".
-first_pct() {
-    awk 'match($0, /[0-9]+%/) { print substr($0, RSTART, RLENGTH); exit }'
+# Print the mute state and the first percentage found, e.g. "🔊 40%".
+# Muted is "Mute: yes" for pactl, and "[off]" next to the level for amixer.
+icon_and_pct() {
+    awk '
+        /^Mute: yes|\[off\]/ { muted = 1 }
+        match($0, /[0-9]+%/) { pct = substr($0, RSTART, RLENGTH); exit }
+        END { print (muted ? "🔇" : "🔊") " " pct }
+    '
 }
 
 get_vol() {
@@ -38,10 +43,14 @@ get_vol() {
         }')"
     elif command -v pactl >/dev/null; then
         # Pulseaudio detected.
-        VOL="🔊 $(pactl get-sink-volume @DEFAULT_SINK@ | first_pct)"
+        # The mute state needs its own call, and "yes" is otherwise translated.
+        VOL="$({
+            LC_ALL=C pactl get-sink-mute @DEFAULT_SINK@
+            pactl get-sink-volume @DEFAULT_SINK@
+        } | icon_and_pct)"
     elif command -v amixer >/dev/null; then
         # Alsa detected.
-        VOL="🔊 $(amixer -c 0 sget Master | first_pct)"
+        VOL="$(amixer -c 0 sget Master | icon_and_pct)"
     elif command -v ossmix >/dev/null; then
         # OSS detected.
         VOL="🔊 $(ossmix | awk '/^[[:space:]]*vol / {print $NF}')"
